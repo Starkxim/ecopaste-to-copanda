@@ -1,0 +1,111 @@
+name: Build and release
+run-name: ${{ inputs.tag || 'Test builds' }} · ${{ github.ref_name }}
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.py"
+      - "requirements*.txt"
+      - "licenses/**"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Leave blank for tests only, or publish a new release (e.g. v1.0.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: Windows-x64
+          - runner: macos-15
+            platform: macOS-arm64
+          - runner: macos-15-intel
+            platform: macOS-x64
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_NO_CACHE_DIR: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Python on Windows
+        if: runner.os == 'Windows'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.11'
+          architecture: x64
+      - name: Install python.org universal2 with bundled Tcl/Tk
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --retry 3 --fail --silent --show-error --location https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg -o "$RUNNER_TEMP/python.pkg"
+          echo "ce89b7aaf6567e80fb08ff2e99626c5779ebf40cba81bcae477060a4b7eefbf9  $RUNNER_TEMP/python.pkg" | shasum -a 256 -c -
+          pkgutil --check-signature "$RUNNER_TEMP/python.pkg"
+          sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target /
+          /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14 -m venv "$RUNNER_TEMP/build-env"
+          echo "$RUNNER_TEMP/build-env/bin" >> "$GITHUB_PATH"
+      - name: Install pinned packages
+        run: |
+          python -VV
+          python -m pip install --only-binary=:all: -r requirements-build.txt
+          python -m pip check
+      - name: Test synthetic backups, selection and the bilingual UI
+        run: python -m unittest discover -v
+      - name: Collect license notices
+        run: python tools/collect_notices.py --output dist/THIRD-PARTY.txt
+      - name: Build, test the packaged app and archive
+        run: python tools/build_release.py ${{ matrix.platform }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: release/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != ''
+    name: Publish verified release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Verify and publish for the tested commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for platform in Windows-x64 macOS-arm64 macOS-x64; do
+            unzip -tq "assets/EcoPasteToCoPanda-$platform.zip"
+          done
+          git archive --format=zip --prefix=ecopaste-to-copanda/ -o assets/EcoPasteToCoPanda-source.zip HEAD
+          (cd assets && sha256sum *.zip > SHA256SUMS.txt)
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "EcoPaste to CoPanda $TAG" --notes-file RELEASE.md --draft assets/*.zip assets/SHA256SUMS.txt
+          gh release edit "$TAG" --draft=false --latest
+
