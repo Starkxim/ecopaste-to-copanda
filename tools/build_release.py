@@ -109,8 +109,8 @@ def build(target):
                     Path(sys.prefix) / "Scripts",
                     sys.base_prefix,
                     Path(sys.base_prefix) / "DLLs",
-                    Path(env["SystemRoot"]) / "System32",
-                    env["SystemRoot"],
+                    Path(env["SYSTEMROOT"]) / "System32",
+                    env["SYSTEMROOT"],
                 ],
             )
         )
