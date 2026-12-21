@@ -1,0 +1,37 @@
+# Copyright and third-party notices
+
+EcoPaste to CoPanda  
+Copyright © 2026 EcoPaste to CoPanda contributors
+
+This independent community project is licensed under the GNU General Public License, version 3 only (SPDX `GPL-3.0-only`). See [LICENSE](LICENSE) for the full terms. The program is distributed without warranty.
+
+## CoPanda
+
+Portions adapted from [CoPanda v3.15.0](https://github.com/rgdevment/CopyPaste/tree/v3.15.0), commit `ceaf889858b215765a0f4c3a17a2a9428e3ea101`.  
+Copyright © 2026 Mario Hidalgo García (rgdevment) and contributors.  
+[GPL-3.0-only](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/Cargo.toml#L9) · [Upstream license](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/LICENSE)
+
+On 2026-12-21, the following conventions and routines were adapted from Rust into Python for this importer.
+
+- [clip_formats.py](clip_formats.py) implements the payload fingerprint, sampling, character folding and segmentation rules using Python libraries. It approximates stemming and classification. See upstream [item](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-core/src/item.rs), [hash](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-core/src/hash.rs), [search](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-core/src/search.rs) and [Windows file lists](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-win/src/drop.rs).
+- [migrate.py](migrate.py) translates storage conventions into an additive SQLite import, with source IDs, in-memory rehearsal, partial file recovery and rollback snapshots specific to this tool. See [store](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-store/src/store.rs), [private items](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-store/src/store_private.rs) and [blobs](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-store/src/blobs.rs).
+
+The GUI, command line and synthetic tests belong to this project. The upstream authors do not maintain this importer.
+
+## EcoPaste
+
+[EcoPaste v1.1.0](https://github.com/ayangweb/EcoPaste/tree/v1.1.0) by ayangweb and contributors is distributed under [Apache-2.0](https://github.com/ayangweb/EcoPaste/blob/v1.1.0/LICENSE). This importer reads the [backup format](https://github.com/ayangweb/EcoPaste/blob/v1.1.0/src-tauri/src/backup/mod.rs). It does not bundle EcoPaste code or assets.
+
+## Dependencies
+
+This source distribution references separately installed packages. Their own licenses apply.
+
+| Package | License |
+| --- | --- |
+| [Python](https://docs.python.org/3/license.html) | PSF License and bundled component notices |
+| [blake3](https://pypi.org/project/blake3/1.0.12/) | CC0-1.0 OR Apache-2.0 |
+| [xxhash](https://pypi.org/project/xxhash/4.1.0/) | BSD-2-Clause, including [xxHash](https://github.com/Cyan4973/xxHash/blob/v0.8.4/LICENSE) under its own BSD-2-Clause notice |
+| [snowballstemmer](https://pypi.org/project/snowballstemmer/3.2.1/) | BSD-3-Clause |
+
+If you redistribute a build, review all bundled runtime and native dependencies, include their required notices and provide the corresponding source and build instructions as required by the GPL. This repository distributes source only.
+
