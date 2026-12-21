@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 import time
 import tomllib
@@ -19,7 +20,18 @@ from contextlib import ExitStack, closing
 from datetime import datetime
 from pathlib import Path
 
-from clip_formats import IMAGE, MiB, MigrationError, check, digest, render, word_stems
+from clip_formats import (
+    IMAGE,
+    MAC_IMAGE,
+    MiB,
+    MigrationError,
+    check,
+    digest,
+    render,
+    word_stems,
+)
+from language import ERRORS, current, default_lang
+from language import localize as L
 
 FORMATS = "SELECT format,size_bytes,inline_data,digest FROM item_formats WHERE item_id=?"
 QUERY = """SELECT i.*,a.name AS app_name,g.name AS group_name,g.is_hidden AS group_hidden
@@ -36,7 +48,13 @@ MODES = {"skip": "跳过", "mask": "预览遮挡", "private": "私密", "normal"
 
 
 def detect_target():
-    for base in [Path.home() / ".copanda", Path(os.environ.get("LOCALAPPDATA", "")) / "CopyPaste"]:
+    if sys.platform == "darwin":
+        bases = [Path.home() / "Library/Application Support/CopyPaste"]
+    else:
+        bases = [Path.home() / ".copanda"]
+        if os.environ.get("LOCALAPPDATA"):
+            bases.append(Path(os.environ["LOCALAPPDATA"]) / "CopyPaste")
+    for base in bases:
         mark = base / "lives-in.txt"
         if mark.is_file():
             path = Path(mark.read_text(encoding="utf-8-sig").strip())
@@ -114,9 +132,14 @@ def load_eco(z, db):
     check(
         manifest.get("encryption") == "none"
         and manifest.get("appName") == "EcoPaste"
-        and manifest.get("formatVersion") == 1
-        and manifest.get("platform") == "windows",
-        "需要 Windows EcoPaste 的未加密备份（格式版本 1）。",
+        and (
+            (
+                manifest.get("formatVersion") == 1
+                and manifest.get("platform") in ("windows", "macos")
+            )
+            or (manifest.get("formatVersion") == 2 and manifest.get("platform") in (None, "macos"))
+        ),
+        "需要未加密的 EcoPaste 备份（格式版本 1 或 2）。",
     )
     entry = "db/clipboard.db"
     check(
@@ -141,7 +164,10 @@ def load_eco(z, db):
         and all(counts[k] == manifest.get(k + "Count") for k in ["text", "image", "files"]),
         "备份清单与数据库记录数不一致，或有未知类型。",
     )
-    return counts
+    columns = {c[1] for c in db.execute("PRAGMA table_info(clipboard_groups)")}
+    has_hidden = "is_hidden" in columns
+    check(has_hidden or manifest["formatVersion"] == 2, "源数据库不可识别。")
+    return counts, QUERY if has_hidden else QUERY.replace("g.is_hidden", "0")
 
 
 def blob_path(root, key):
@@ -152,12 +178,17 @@ def blob_path(root, key):
 
 
 def backup(db, root, progress):
-    progress("备份迁移前的 CoPanda 数据库及原有附件…")
+    progress(
+        L(
+            "备份迁移前的 CoPanda 数据库及原有附件…",
+            "Backing up existing non-private history and attachments…",
+        )
+    )
     # A short write reservation on the other connection keeps the snapshot consistent.
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     dest = root / "EcoPaste-Rollback" / stamp
     check(dest.resolve().is_relative_to(root), "回滚备份目录不能重定向到其他位置。")
-    dest.mkdir(parents=True)
+    dest.mkdir(mode=0o700, parents=True)
     if single(db, "SELECT count(*) FROM item_meta WHERE key='private'"):
         # Never let an expiring private row live indefinitely in another backup.
         with closing(sqlite3.connect(":memory:")) as temp:
@@ -207,20 +238,29 @@ def blob_put(root, key, data, made):
             tmp.unlink(missing_ok=True)
             raise
     try:
-        tmp.rename(dst)  # on Windows rename refuses to overwrite
+        if os.name == "nt":
+            tmp.rename(dst)
+        else:
+            os.link(tmp, dst)
         made.append(dst)
     finally:
         tmp.unlink(missing_ok=True)
     check(digest(dst.read_bytes()) == key, "新附件落盘校验失败。")
 
 
-def plan_source(eco, z, db, counts, mode, progress):
+def plan_source(eco, z, db, counts, mode, progress, query, kinds, favorites_only):
     stats, items, blobs = Counter(), [], {}
     total = sum(counts.values())
-    for n, r in enumerate(eco.execute(QUERY), 1):
+    for n, r in enumerate(eco.execute(query), 1):
         if n % 40 == 0 or n in (1, total):
-            progress(f"校验记录并转换 Windows 剪贴板格式…  {n} / {total}")
+            progress(
+                L("校验记录并转换 剪贴板格式…", "Converting clipboard formats…")
+                + f"  {n} / {total}"
+            )
         check(re.fullmatch("[a-zA-Z0-9_-]{1,128}", r["id"] or ""), "发现异常的源记录标识。")
+        if r["kind"] not in kinds or (favorites_only and not (r["is_favorite"] or r["is_pinned"])):
+            stats["filtered"] += 1
+            continue
         if r["is_sensitive"] or r["group_hidden"]:
             stats["sensitive"] += 1
             if mode == "skip":
@@ -237,12 +277,12 @@ def plan_source(eco, z, db, counts, mode, progress):
         for name, data in fmts.items():
             size = len(data)
             stats["bytes"] += size
-            if name == IMAGE or size > 65536:
+            if name in (IMAGE, MAC_IMAGE) or size > 65536:
                 key = digest(data)
                 # Re-read larger PNGs from the ZIP during commit, to bound memory.
                 blobs[key] = (
                     "resources/clipboard-images/origin/" + key[:2] + "/" + key + ".png"
-                    if name == IMAGE
+                    if name in (IMAGE, MAC_IMAGE)
                     else data
                 )
                 packed[name] = (size, None, key)
@@ -250,7 +290,8 @@ def plan_source(eco, z, db, counts, mode, progress):
                 packed[name] = (size, data, None)
         items.append((fields, packed, meta, jobs))
     check(
-        len(items) + stats["prior"] + stats["deleted"] + stats["skipped"] == total,
+        len(items) + stats["prior"] + stats["deleted"] + stats["skipped"] + stats["filtered"]
+        == total,
         "记录数核对失败。",
     )
     return items, blobs, stats
@@ -297,7 +338,10 @@ def check_limits(db, config, items, stats):
         )
         check(
             not old,
-            f"当前只保留 {days} 天，{old} 条旧记录会被自动清理。请先在 CoPanda 设置中改为永久保留，再预检。",
+            L(
+                f"当前只保留 {days} 天，{old} 条旧记录会被自动清理。请先在 CoPanda 设置中改为永久保留，再预检。",
+                f"The {days}-day retention policy would remove {old} items. Choose Forever in CoPanda and preview again.",
+            ),
         )
     quota = config.get("images-quota-mb", 5120)
     used = single(
@@ -316,12 +360,40 @@ def check_limits(db, config, items, stats):
 
 def summary(counts, stats, added, old, mode, cfg, apply, dest, at):
     s = stats
+    if current.get() == "en":
+        title = "Migration complete" if apply else "Preview passed"
+        lines = [
+            f"{title} · {sum(counts.values())} source items ({counts['text']} text, {counts['image']} images, {counts['files']} file groups).",
+            f"CoPanda: {old} original, {added} {'added' if apply else 'to add'}, {old + added} total.",
+            f"Filtered out: {s['filtered']}. Already imported: {s['prior']}. Deleted IDs: {s['deleted']}. Skipped sensitive: {s['skipped']}.",
+            f"HTML: {s['html']}. RTF: {s['rtf']}. Plain-text fallbacks: {s['plain_fallback']}.",
+            f"Available paths: {s['accessible']}/{s['paths']}. File groups: {s['drops']} ({s['partial']} partial). Paths only: {s['path_text']}.",
+            f"Sensitive or hidden in selection: {s['sensitive']}. Policy: {mode}.",
+        ]
+        if s["private"]:
+            span = cfg.get("private-for", "twelve-hours")
+            duration = {
+                "seven-days": "7 days",
+                "twelve-hours": "12 hours",
+                "until-closed": "up to 12 hours",
+                "like-history": "same as regular history",
+            }[span]
+            lines.append(f"Private items: {s['private']}. Retention: {duration}.")
+        if dest:
+            lines.append("Recovery copy (non-private history only):\n" + str(dest))
+        elif not added:
+            lines.append("No new items. No history changes.")
+        elif not apply:
+            lines.append(
+                "No history changes. Applying creates an EcoPaste-Rollback snapshot without private entries."
+            )
+        return "\n".join(lines)
     title = "迁移完成" if apply else "副本验证通过"
     how = "已新增" if apply else "预计新增"
     lines = [
         f"{title}  ·  EcoPaste 共 {sum(counts.values())} 条，文本 {counts['text']}，图片 {counts['image']}，文件组 {counts['files']}。",
         f"CoPanda 原有 {old} 条，{how} {added} 条，合计 {old + added} 条。",
-        f"已迁移过 {s['prior']} 条，曾删除 {s['deleted']} 条，主动跳过 {s['skipped']} 条。",
+        f"未选中 {s['filtered']} 条，已迁移过 {s['prior']} 条，曾删除 {s['deleted']} 条，主动跳过 {s['skipped']} 条。",
         f"新增富文本 HTML {s['html']} 条，RTF {s['rtf']} 条。富文本为空转纯文本 {s['plain_fallback']} 条。",
         f"可用路径 {s['accessible']}/{s['paths']} 个。可粘贴文件 {s['drops']} 组（部分可用 {s['partial']} 组），仅路径文字 {s['path_text']} 组。",
     ]
@@ -347,7 +419,7 @@ def summary(counts, stats, added, old, mode, cfg, apply, dest, at):
     return "\n".join(lines)
 
 
-def execute(source, target, mode, apply, progress):
+def execute(source, target, mode, apply, progress, kinds, favorites_only):
     check(mode in MODES, "请选择敏感记录处理方式。")
     check(source and target, "还未选择备份和目标目录。")
     root = Path(target).resolve()
@@ -360,21 +432,28 @@ def execute(source, target, mode, apply, progress):
     check(
         Path(source).is_file() and zipfile.is_zipfile(source), "请选择未加密的 .ecopastebak 文件。"
     )
-    progress("只读核验导出清单、源库和目标库…")
+    progress(L("只读核验导出清单、源库和目标库…", "Checking the manifest, source and destination…"))
     with ExitStack() as stack:
         z = stack.enter_context(zipfile.ZipFile(source))
         eco = stack.enter_context(closing(sqlite3.connect(":memory:")))
-        counts = load_eco(z, eco)
+        counts, query = load_eco(z, eco)
         reader = stack.enter_context(closing(connect(path)))
         target_ok(reader)
         config = tomllib.loads(conf.read_text(encoding="utf-8-sig"))
         old = single(reader, "SELECT count(*) FROM items WHERE deleted_at IS NULL")
-        items, blobs, stats = plan_source(eco, z, reader, counts, mode, progress)
+        items, blobs, stats = plan_source(
+            eco, z, reader, counts, mode, progress, query, kinds, favorites_only
+        )
         at = now_ms()
         dest = None
         if items:
             check_limits(reader, config, items, stats)
-            progress("在数据库副本中试写，逐条校验记录、格式和全文索引…")
+            progress(
+                L(
+                    "在数据库副本中试写，逐条校验记录、格式和全文索引…",
+                    "Rehearsing the merge on an in-memory copy and verifying the search index…",
+                )
+            )
             with closing(sqlite3.connect(":memory:", isolation_level=None)) as test:
                 reader.backup(test)
                 test.executescript("PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; BEGIN;")
@@ -407,9 +486,17 @@ def execute(source, target, mode, apply, progress):
                 dest = backup(reader, root, progress)
                 for n, (key, ref) in enumerate(blobs.items(), 1):
                     if n % 10 == 0 or n in (1, len(blobs)):
-                        progress(f"写入并回读校验附件…  {n} / {len(blobs)}")
+                        progress(
+                            L("写入并回读校验附件…", "Writing and verifying attachments…")
+                            + f"  {n} / {len(blobs)}"
+                        )
                     blob_put(root, key, z.read(ref) if isinstance(ref, str) else ref, made)
-                progress("合并记录并检查全文索引、附件以及数据库完整性…")
+                progress(
+                    L(
+                        "合并记录并检查全文索引、附件以及数据库完整性…",
+                        "Merging items and verifying the database and search index…",
+                    )
+                )
                 at = now_ms()
                 insert_and_verify(db, items, at)
                 db.commit()
@@ -428,24 +515,65 @@ def execute(source, target, mode, apply, progress):
         return summary(counts, stats, len(items), old, mode, config, apply, dest, at)
 
 
-def run(source, target, mode="private", apply=False, progress=lambda message: None):
+KINDS = frozenset({"text", "image", "files"})
+
+
+def run(
+    source,
+    target,
+    mode="private",
+    apply=False,
+    progress=lambda message: None,
+    *,
+    lang=None,
+    kinds=None,
+    favorites_only=False,
+):
+    token = current.set(lang or default_lang())
     try:
-        return execute(source, target, mode, apply, progress)
-    except MigrationError:
+        selected = KINDS if kinds is None else frozenset(kinds)
+        check(
+            selected and selected <= KINDS,
+            L("请至少选择一种有效的记录类型。", "Select at least one valid item type."),
+        )
+        return execute(source, target, mode, apply, progress, selected, favorites_only)
+    except MigrationError as e:
+        if current.get() == "en" and str(e) in ERRORS:
+            raise MigrationError(ERRORS[str(e)]) from e
         raise
-    except (zipfile.BadZipFile, KeyError, ValueError, UnicodeError, RuntimeError) as e:
+    except (
+        zipfile.BadZipFile,
+        KeyError,
+        ValueError,
+        UnicodeError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+        OverflowError,
+    ) as e:
         raise MigrationError(
-            "无法解析导出包或配置，请检查文件是否未加密且完整。错误类型为 " + type(e).__name__
+            L(
+                "无法解析导出包或配置。错误类型为 ",
+                "Cannot read the backup or configuration. Error type: ",
+            )
+            + type(e).__name__
         ) from e
     except sqlite3.Error as e:
         raise MigrationError(
-            "数据库校验或写入失败。请确认版本，退出 CoPanda 后重试。错误代码为 "
+            L(
+                "数据库校验或写入失败。请确认版本，退出 CoPanda 后重试。错误代码为 ",
+                "Database check or write failed. Check versions and quit CoPanda before retrying. Error: ",
+            )
             + getattr(e, "sqlite_errorname", type(e).__name__)
         ) from e
     except OSError as e:
         raise MigrationError(
-            "文件读写失败，请检查权限、文件路径和磁盘空间。系统错误代码为 "
+            L(
+                "文件读写失败，请检查权限、文件路径和磁盘空间。系统错误代码为 ",
+                "Check file permissions, paths and free space. OS error: ",
+            )
             + str(getattr(e, "winerror", e.errno))
         ) from e
     finally:
+        current.reset(token)
         word_stems.cache_clear()

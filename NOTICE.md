@@ -16,6 +16,8 @@ On 2026-12-21, the following conventions and routines were adapted from Rust int
 - [clip_formats.py](clip_formats.py) implements the payload fingerprint, sampling, character folding and segmentation rules using Python libraries. It approximates stemming and classification. See upstream [item](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-core/src/item.rs), [hash](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-core/src/hash.rs), [search](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-core/src/search.rs) and [Windows file lists](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-win/src/drop.rs).
 - [migrate.py](migrate.py) translates storage conventions into an additive SQLite import, with source IDs, in-memory rehearsal, partial file recovery and rollback snapshots specific to this tool. See [store](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-store/src/store.rs), [private items](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-store/src/store_private.rs) and [blobs](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-store/src/blobs.rs).
 
+On 2026-12-21 the importer added macOS native pasteboard types and file URLs based on [macOS content](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-mac/src/content.rs), [capture](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-mac/src/capture.rs) and [restore](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-mac/src/restore.rs).
+
 The GUI, command line and synthetic tests belong to this project. The upstream authors do not maintain this importer.
 
 ## EcoPaste
@@ -24,7 +26,9 @@ The GUI, command line and synthetic tests belong to this project. The upstream a
 
 ## Dependencies
 
-This source distribution references separately installed packages. Their own licenses apply.
+The importer also reads [EcoPaste 2.0 backup format 2](https://github.com/ayangweb/EcoPaste/blob/v2.0.0/internal/backup/payload.go). No EcoPaste program is bundled.
+
+Source users install the following packages separately. Desktop archives include their own third-party notices in THIRD-PARTY.txt.
 
 | Package | License |
 | --- | --- |
@@ -33,5 +37,5 @@ This source distribution references separately installed packages. Their own lic
 | [xxhash](https://pypi.org/project/xxhash/4.1.0/) | BSD-2-Clause, including [xxHash](https://github.com/Cyan4973/xxHash/blob/v0.8.4/LICENSE) under its own BSD-2-Clause notice |
 | [snowballstemmer](https://pypi.org/project/snowballstemmer/3.2.1/) | BSD-3-Clause |
 
-If you redistribute a build, review all bundled runtime and native dependencies, include their required notices and provide the corresponding source and build instructions as required by the GPL. This repository distributes source only.
+Release packages use [PyInstaller's bootloader exception](https://pyinstaller.org/en/stable/license.html). See the [license inventory](https://github.com/Starkxim/ecopaste-to-copanda/tree/main/licenses) and [corresponding source and build scripts](https://github.com/Starkxim/ecopaste-to-copanda/releases). Each release provides the matching source archive with its binaries. Redistributors should review the native dependencies they ship, retain all applicable notices and supply the corresponding source under the GPL.
 

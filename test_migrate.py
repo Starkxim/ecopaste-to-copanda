@@ -4,6 +4,7 @@
 import json
 import sqlite3
 import struct
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -175,10 +176,11 @@ class MigrationTests(unittest.TestCase):
             WHERE items_fts MATCH '你 AND 好'"""),
             [(2,)],
         )
-        self.assertEqual(
-            self.query("""SELECT count(*) FROM item_formats
-            WHERE format='HTML Format'"""),
-            [(1,)],
+        html = "public.html" if sys.platform == "darwin" else "HTML Format"
+        self.assertIn(
+            (html,),
+            self.query("""SELECT format FROM item_formats
+            JOIN items ON item_id=id WHERE uuid='eco-rich'"""),
         )
         self.assertEqual(
             self.query("""SELECT kind,preview_text FROM items
@@ -204,11 +206,18 @@ class MigrationTests(unittest.TestCase):
         migrate.run(self.source, self.root, "skip", apply=True)
         self.assertFalse(self.query("SELECT id FROM items WHERE uuid='eco-limited'"))
         migrate.run(self.source, self.root, "mask", apply=True)
-        [(preview, search, data)] = self.query("""SELECT preview_text,search_text,inline_data
+        [(preview, search, fmt, data)] = (
+            self.query("""SELECT preview_text,search_text,format,inline_data
             FROM items JOIN item_formats ON id=item_id
-            WHERE uuid='eco-limited' AND format='CF_UNICODETEXT'""")
+            WHERE uuid='eco-limited'""")
+        )
         self.assertNotIn("secret", (preview + search).lower())
-        self.assertEqual(data.decode("utf-16le"), "Synthetic secret\0")
+        if sys.platform == "darwin":
+            self.assertEqual((fmt, data), ("public.utf8-plain-text", b"Synthetic secret"))
+        else:
+            self.assertEqual(
+                (fmt, data), ("CF_UNICODETEXT", "Synthetic secret\0".encode("utf-16le"))
+            )
         self.assertEqual(self.query("SELECT count(*) FROM items"), [(7,)])
 
     def test_retention_protects_old_records(self):

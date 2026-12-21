@@ -22,6 +22,7 @@ logs/
 *.spec
 build/
 dist/
+release/
 __pycache__/
 *.py[cod]
 .venv/

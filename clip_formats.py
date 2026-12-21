@@ -1,22 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Portions adapted from CoPanda v3.15.0 (cp-core, cp-win).
+# Portions adapted from CoPanda v3.15.0 (cp-core, cp-win, cp-mac).
 # Copyright © 2026 Mario Hidalgo García (rgdevment) and contributors.
-# 2026-12-21: adapted fingerprinting, Unicode token boundaries and Windows
+# 2026-12-21: adapted fingerprinting, Unicode token boundaries and native
 # clipboard representations to Python for EcoPaste exports. See NOTICE.md.
-"""Windows clipboard representations and search fields for CoPanda 3.15 (schema 10)."""
+"""Windows and macOS clipboard representations for CoPanda 3.15 (schema 10)."""
 
 import ctypes
 import os
 import re
 import struct
+import sys
 import unicodedata as ud
 from datetime import datetime
 from functools import lru_cache
+from urllib.parse import quote
 
 from blake3 import blake3
 from snowballstemmer.english_stemmer import EnglishStemmer
 from snowballstemmer.spanish_stemmer import SpanishStemmer
 from xxhash import xxh3_64_intdigest
+
+from language import localize
 
 MiB = 1 << 20
 WIDE = "CF_UNICODETEXT"
@@ -25,6 +29,11 @@ RTF = "Rich Text Format"
 IMAGE = "image/png"
 DROP = "CF_HDROP"
 EFFECT = "Preferred DropEffect"
+MAC_TEXT = "public.utf8-plain-text"
+MAC_HTML = "public.html"
+MAC_RTF = "public.rtf"
+MAC_IMAGE = "public.png"
+MAC_FILES = "public.file-url"
 
 
 class MigrationError(Exception):
@@ -49,6 +58,8 @@ def digest(b):
 def fingerprint(formats):
     if WIDE in formats and DROP not in formats:
         mix = b"CF_UNICODETEXT\0" + formats[WIDE][:-2] + b"\0"
+    elif MAC_TEXT in formats and MAC_FILES not in formats:
+        mix = MAC_TEXT.encode() + b"\0" + formats[MAC_TEXT] + b"\0"
     else:
         mix = b"".join(
             k.encode() + b"\0" + (v[:-2] if k == WIDE else v) + b"\0"
@@ -63,6 +74,8 @@ def fingerprint(formats):
 
 def unicode_clip(text):
     check(text and "\0" not in text, "有一条记录缺少纯文本，或正文含有内嵌空字符，已停止。")
+    if sys.platform == "darwin":
+        return text.encode("utf-8")
     return (text + "\0").encode("utf-16le")
 
 
@@ -71,6 +84,8 @@ def html_clip(text):
     start, end = b"<!--StartFragment-->", b"<!--EndFragment-->"
     if body.startswith(b"Version:") and b"<" in body:
         body = body[body.index(b"<") :]
+    if sys.platform == "darwin":
+        return body
     if start not in body or body.find(end) < body.find(start) + len(start):
         body = b"<html><body>" + start + body + end + b"</body></html>"
     template = (
@@ -156,6 +171,16 @@ def classify(plain, sub):
 
 
 def available(path):
+    if sys.platform == "darwin":
+        # Do not turn Windows paths, URL strings or network paths into local file URLs.
+        if (
+            not path.startswith("/")
+            or path.startswith(("//", "/net/", "/Network/"))
+            or "\0" in path
+            or ".." in path.split("/")
+        ):
+            return False
+        return os.path.isfile(path) or os.path.isdir(path)
     if not re.match(r"^[A-Za-z]:[\\/]", path) or "\0" in path or ":" in path[2:]:
         return False
     if ctypes.windll.kernel32.GetDriveTypeW(path[:2] + "\\") != 3:
@@ -163,7 +188,48 @@ def available(path):
     return os.path.exists(path)
 
 
+def mac_file_format(paths):
+    """CoPanda gathers the pasteboard's file URLs in order, one URL per line."""
+    urls = []
+    for path in paths:
+        url = "file://" + quote(path, safe="/")
+        if os.path.isdir(path) and not url.endswith("/"):
+            url += "/"
+        urls.append(url)
+    # The first item determines the card kind, even in a mixed selection.
+    if urls[0].endswith("/"):
+        kind, jobs = "folder", ["folder"]
+    else:
+        name = paths[0].rsplit("/", 1)[-1]
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        if ext in ("mp3", "m4a", "aac", "wav", "aiff", "aif", "flac", "ogg", "opus", "wma"):
+            kind, jobs = "audio", ["thumb", "media"]
+        elif ext in ("mp4", "mov", "m4v", "avi", "mkv", "webm", "wmv", "mpg", "mpeg", "flv"):
+            kind, jobs = "video", ["thumb", "media"]
+        elif ext in (
+            "png",
+            "jpg",
+            "jpeg",
+            "gif",
+            "webp",
+            "heic",
+            "heif",
+            "tiff",
+            "tif",
+            "bmp",
+            "svg",
+            "avif",
+            "ico",
+        ):
+            kind, jobs = "image", ["thumb", "ocr", "media"]
+        else:
+            kind, jobs = "file", []
+    return kind, jobs, "\n".join(urls).encode("utf-8")
+
+
 def render(row, archive, mode, count):
+    mac = sys.platform == "darwin"
+    text_format = MAC_TEXT if mac else WIDE
     item_type = row["kind"]
     sub = row["sub_kind"]
     raw = row["content"]
@@ -186,15 +252,17 @@ def render(row, archive, mode, count):
         plain = plain.rstrip("\0")
         kind = classify(plain, sub)
         preview = search = plain
-        fmts[WIDE] = unicode_clip(plain)
+        fmts[text_format] = unicode_clip(plain)
         if rich:
             if not raw.replace("\0", "").strip():
                 count["plain_fallback"] += 1
             elif sub == "html":
-                fmts[HTML] = html_clip(raw)
+                fmts[MAC_HTML if mac else HTML] = html_clip(raw)
                 count["html"] += 1
             else:
-                fmts[RTF] = raw.rstrip("\0").encode("utf8") + b"\0"
+                fmts[MAC_RTF if mac else RTF] = raw.rstrip("\0").encode("utf8") + (
+                    b"" if mac else b"\0"
+                )
                 count["rtf"] += 1
     elif item_type == "image":
         check(re.fullmatch("[0-9a-f]{64}[.]png", raw), "发现不支持的图片文件名。")
@@ -211,7 +279,7 @@ def render(row, archive, mode, count):
         )
         w, h = struct.unpack(">II", png[16:24])
         meta.update({"pixels-wide": str(w), "pixels-high": str(h)})
-        fmts[IMAGE] = png
+        fmts[MAC_IMAGE if mac else IMAGE] = png
         kind = "image"
         preview = search = ""
         ocr = row["search_text"] or None
@@ -226,12 +294,15 @@ def render(row, archive, mode, count):
         count["accessible"] += len(valid)
         search = "\n".join(paths)
         if valid:
-            kind = "folder" if all(os.path.isdir(p) for p in valid) else "file"
-            fmts[DROP] = struct.pack("<5I", 20, 0, 0, 0, 1) + ("\0".join(valid) + "\0\0").encode(
-                "utf-16le"
-            )
-            fmts[EFFECT] = struct.pack("<I", 1)
-            jobs = ["thumb"]
+            if mac:
+                kind, jobs, fmts[MAC_FILES] = mac_file_format(valid)
+            else:
+                kind = "folder" if all(os.path.isdir(p) for p in valid) else "file"
+                fmts[DROP] = struct.pack("<5I", 20, 0, 0, 0, 1) + (
+                    "\0".join(valid) + "\0\0"
+                ).encode("utf-16le")
+                fmts[EFFECT] = struct.pack("<I", 1)
+                jobs = ["thumb"]
             nfiles = len(valid)
             preview = "\n".join(valid)
             count["drops"] += 1
@@ -239,19 +310,28 @@ def render(row, archive, mode, count):
             preview = search
             kind = "text"
         if len(valid) != len(paths):
-            fmts[WIDE] = unicode_clip(search)
+            fmts[text_format] = unicode_clip(search)
             if valid:
-                label.append(f"仅 {len(valid)}/{len(paths)} 项可用，纯文本含全部路径")
+                label.append(
+                    localize(
+                        f"仅 {len(valid)}/{len(paths)} 项可用，纯文本含全部路径",
+                        f"{len(valid)} of {len(paths)} available. Plain text includes all paths.",
+                    )
+                )
                 count["partial"] += 1
             else:
-                label.append("原路径不可用 · 已保留路径文字")
+                label.append(
+                    localize(
+                        "原路径不可用 · 已保留路径文字", "Paths unavailable · Paths saved as text"
+                    )
+                )
                 count["path_text"] += 1
     else:
         raise MigrationError("未知的剪贴板类型，请检查导出版本。")
     if row["is_sensitive"] or row["group_hidden"]:
         if mode == "mask":
             check(item_type == "text", "含需要遮挡的非文字记录，请改用私密模式或跳过。")
-            preview = search = "••••  EcoPaste 敏感文本"
+            preview = search = localize("••••  EcoPaste 敏感文本", "••••  Sensitive EcoPaste text")
             label = []
             kind = "text"
         elif mode == "private":
