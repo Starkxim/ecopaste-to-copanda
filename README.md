@@ -1,6 +1,6 @@
 # EcoPaste → CoPanda
 
-**English** · [简体中文](README.zh-CN.md) · [Latest release](https://github.com/Starkxim/ecopaste-to-copanda/releases/latest)
+**English** · [简体中文](README.zh-CN.md) · [Releases](https://github.com/Starkxim/ecopaste-to-copanda/releases)
 
 Convert an EcoPaste export into a **`.cpbackup` file**, then import it in [CoPanda](https://www.copanda.app/). By default, v1.1.0 creates the file locally on Windows or macOS without opening your CoPanda database. You can convert before installing CoPanda.
 
@@ -21,13 +21,15 @@ Convert an EcoPaste export into a **`.cpbackup` file**, then import it in [CoPan
 
 ### 1. Download the app
 
-Choose a ZIP from [Releases](https://github.com/Starkxim/ecopaste-to-copanda/releases/latest), extract it completely and open the app inside. No separate Python installation is required.
+Choose **v1.1.0 or newer** from [Releases](https://github.com/Starkxim/ecopaste-to-copanda/releases). v1.0.0 only supports direct writes. If v1.1.0 is not listed yet, sign in to GitHub, open the latest successful [preview build](https://github.com/Starkxim/ecopaste-to-copanda/actions/workflows/release.yml?query=branch%3Afeature%2Fcpbackup-v1.1.0) and download your platform under **Artifacts**. Extract the outer archive to get the ZIP listed below.
+
+Fully extract the ZIP and open the app inside. No separate Python installation is required.
 
 | Platform | Download | Open |
 | --- | --- | --- |
-| Windows x64 | [Portable ZIP](https://github.com/Starkxim/ecopaste-to-copanda/releases/latest/download/EcoPasteToCoPanda-Windows-x64.zip) | `EcoPasteToCoPanda.exe` |
-| Mac with Apple silicon | [arm64 ZIP](https://github.com/Starkxim/ecopaste-to-copanda/releases/latest/download/EcoPasteToCoPanda-macOS-arm64.zip) | `EcoPasteToCoPanda.app` |
-| Mac with Intel processor | [x64 ZIP](https://github.com/Starkxim/ecopaste-to-copanda/releases/latest/download/EcoPasteToCoPanda-macOS-x64.zip) | `EcoPasteToCoPanda.app` |
+| Windows x64 | `EcoPasteToCoPanda-Windows-x64.zip` | `EcoPasteToCoPanda.exe` |
+| Mac with Apple silicon | `EcoPasteToCoPanda-macOS-arm64.zip` | `EcoPasteToCoPanda.app` |
+| Mac with Intel processor | `EcoPasteToCoPanda-macOS-x64.zip` | `EcoPasteToCoPanda.app` |
 
 The Windows build has no publisher certificate. The macOS apps use ad hoc signatures without Apple notarization. If the OS blocks a build, keep its security controls enabled. You can review and run the source below.
 
@@ -56,7 +58,7 @@ python3.14 -m venv .venv
 [Full English prompt](AGENT.md) · [中文提示词](AGENT.zh-CN.md). Give this prompt to a trusted coding agent with a terminal on your computer.
 
 ```text
-Clone https://github.com/Starkxim/ecopaste-to-copanda.git at tag v1.1.0 into a new folder and follow AGENT.md. Ask which local export, output file, item types, favorites filter and sensitive policy I want. Keep my data local. Preview first and report only counts and warnings. Wait for my explicit approval before creating the .cpbackup. Leave the final import to me and do not access my CoPanda database.
+Clone https://github.com/Starkxim/ecopaste-to-copanda.git at tag v1.1.0 into a new folder and follow AGENT.md. If the tag is unavailable, ask before using preview branch feature/cpbackup-v1.1.0. Never use v1.0.0 or the default branch. Ask which local export, output file, item types, favorites filter and sensitive policy I want. Keep my data local. Preview first and report only counts and warnings. Wait for my explicit approval before creating the .cpbackup. Leave the final import to me and do not access my CoPanda database.
 ```
 
 ## Command line
@@ -127,7 +129,7 @@ The tool checks retention and capacity, rehearses on an in-memory copy and creat
 
 - Unencrypted EcoPaste backup formats 1 and 2, targeting CoPanda 3.15.0, backup format 1 and SQLite schema 10. Direct mode rejects other schema versions. Never edit version numbers to force compatibility.
 - The original direct migration used real EcoPaste 1.1.0 data on Windows 11 x64. macOS support remains experimental, with synthetic data only on Apple silicon and Intel.
-- Allow memory for conversion and disk space for attachments and backups. The maximum source database size is 1 GiB and each clipboard format is limited to 64 MiB. See [BUILD.md](https://github.com/Starkxim/ecopaste-to-copanda/blob/main/BUILD.md) for testing and packaging.
+- Allow memory for conversion and disk space for attachments and backups. The maximum source database size is 1 GiB and each clipboard format is limited to 64 MiB. See [BUILD.md](BUILD.md) for testing and packaging.
 
 ## Credits and license
 

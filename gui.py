@@ -211,11 +211,7 @@ _WORDS = {
     ),
     "review": ("预检完成，请核对以下结果", "Review the preview"),
     "done": ("迁移完成", "Migration complete"),
-    "created": ("备份已生成", "Backup created"),
-    "next": (
-        "请完整备份 CoPanda，检查历史保留期，然后到「设置 → 备份 → 选择文件…」导入生成的文件。",
-        "Back up your CoPanda data, check retention, then import via Settings → Backup → Choose a file…",
-    ),
+    "created": ("下一步，在 CoPanda 中导入", "Next, import the file in CoPanda"),
     "restart": (
         "请重新启动 CoPanda，查看导入的历史记录。",
         "Restart CoPanda to see your imported history.",
@@ -712,7 +708,7 @@ class _Wizard:
                 err = "write_error" if selected.direct else "create_error"
                 self.show(err if apply else "check_error", value, "error")
             elif apply and not selected.direct:
-                self.show("created", self.tr("next") + "\n\n" + value, "accent")
+                self.show("created", value, "accent")
             elif apply:
                 self.show("done", self.tr("restart") + "\n\n" + value, "accent")
             else:

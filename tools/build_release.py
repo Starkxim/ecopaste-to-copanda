@@ -148,6 +148,7 @@ def build(target):
         for doc in [
             "LICENSE",
             "NOTICE.md",
+            "BUILD.md",
             "README.md",
             "README.zh-CN.md",
             "AGENT.md",

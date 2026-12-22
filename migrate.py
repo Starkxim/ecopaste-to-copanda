@@ -700,11 +700,12 @@ def _export_report(dest, counts, s, items, mode, apply):
         ]
     )
     if apply:
-        lines.append(
+        lines.insert(
+            1,
             L(
-                "请在 CoPanda 的「设置 → 备份 → 选择文件…」中导入。",
-                "Import in CoPanda via Settings → Backup → Choose a file…",
-            )
+                "请先备份 CoPanda，再到「设置 → 备份 → 选择文件…」导入。",
+                "Back up CoPanda first, then import via Settings → Backup → Choose a file…",
+            ),
         )
     return "\n".join(lines)
 
