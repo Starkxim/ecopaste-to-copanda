@@ -203,15 +203,19 @@ class BackupTests(unittest.TestCase):
             db.commit()
             return note
 
-        with patch.object(migrate, "_write_package", side_effect=corrupt):
-            with self.assertRaisesRegex(migrate.MigrationError, "attachment"):
-                migrate.export_backup(self.source, apply=True, lang="en")
+        with (
+            patch.object(migrate, "_write_package", side_effect=corrupt),
+            self.assertRaisesRegex(migrate.MigrationError, "attachment"),
+        ):
+            migrate.export_backup(self.source, apply=True, lang="en")
         self.assertEqual(list(self.folder.iterdir()), [self.source])
 
     def test_interrupted_write_removes_staging_files(self):
-        with patch.object(migrate, "insert_and_verify", side_effect=sqlite3.OperationalError):
-            with self.assertRaises(migrate.MigrationError):
-                migrate.export_backup(self.source, apply=True)
+        with (
+            patch.object(migrate, "insert_and_verify", side_effect=sqlite3.OperationalError),
+            self.assertRaises(migrate.MigrationError),
+        ):
+            migrate.export_backup(self.source, apply=True)
         self.assertEqual(list(self.folder.iterdir()), [self.source])
 
     def test_existing_file_after_preview_is_not_overwritten(self):
@@ -222,6 +226,12 @@ class BackupTests(unittest.TestCase):
                 migrate.export_backup(self.source, apply=apply)
             self.assertEqual(self.output.read_bytes(), b"other application")
 
+    def test_rejects_non_backup_filename_and_live_database_name(self):
+        for name in ["new.db", "history.db", "sample.ecopastebak", "clipboard"]:
+            with self.subTest(name=name), self.assertRaises(migrate.MigrationError):
+                migrate.export_backup(self.source, self.folder / name, apply=True)
+        self.assertEqual(list(self.folder.iterdir()), [self.source])
+
     def test_another_creator_wins_even_during_final_verification(self):
         verify = migrate._verify_package
 
@@ -229,8 +239,10 @@ class BackupTests(unittest.TestCase):
             verify(*args)
             self.output.write_bytes(b"winner")
 
-        with patch.object(migrate, "_verify_package", side_effect=race):
-            with self.assertRaises(migrate.MigrationError):
-                migrate.export_backup(self.source, apply=True)
+        with (
+            patch.object(migrate, "_verify_package", side_effect=race),
+            self.assertRaises(migrate.MigrationError),
+        ):
+            migrate.export_backup(self.source, apply=True)
         self.assertEqual(self.output.read_bytes(), b"winner")
         self.assertEqual(set(self.folder.iterdir()), {self.source, self.output})
