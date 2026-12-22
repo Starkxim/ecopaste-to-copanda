@@ -2,13 +2,14 @@
 # CoPanda v3.15.0 storage conventions, Copyright © 2026 Mario Hidalgo García
 # (rgdevment) and contributors. Adapted for Python import on 2026-12-21.
 # See NOTICE.md for sources, modifications and credits.
-"""Local, additive EcoPaste export v1 to CoPanda SQLite v10 converter."""
+"""Convert EcoPaste exports to CoPanda backups or explicitly merge into a live store."""
 
 import json
 import os
 import re
 import shutil
 import sqlite3
+import struct
 import sys
 import tempfile
 import time
@@ -16,10 +17,11 @@ import tomllib
 import uuid
 import zipfile
 from collections import Counter
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime
 from pathlib import Path
 
+import backup_schema
 from clip_formats import (
     IMAGE,
     MAC_IMAGE,
@@ -266,12 +268,13 @@ def plan_source(eco, z, db, counts, mode, progress, query, kinds, favorites_only
             if mode == "skip":
                 stats["skipped"] += 1
                 continue
-        found = db.execute(
-            "SELECT deleted_at FROM items WHERE uuid=?", ("eco-" + r["id"],)
-        ).fetchone()
-        if found:
-            stats["deleted" if found[0] is not None else "prior"] += 1
-            continue
+        if db is not None:
+            found = db.execute(
+                "SELECT deleted_at FROM items WHERE uuid=?", ("eco-" + r["id"],)
+            ).fetchone()
+            if found:
+                stats["deleted" if found[0] is not None else "prior"] += 1
+                continue
         fields, fmts, meta, jobs = render(r, z, mode, stats)
         packed = {}
         for name, data in fmts.items():
@@ -515,6 +518,197 @@ def execute(source, target, mode, apply, progress, kinds, favorites_only):
         return summary(counts, stats, len(items), old, mode, config, apply, dest, at)
 
 
+def _new_destination(source, output):
+    src = Path(source)
+    dest = src.with_suffix(".cpbackup") if output is None else Path(output)
+    check(
+        dest.suffix.lower() == ".cpbackup"
+        and dest.parent.is_dir()
+        and not (os.name == "nt" and os.path.isreserved(dest)),
+        L(
+            "请在已有目录中指定新的 .cpbackup 文件。",
+            "Choose a new .cpbackup file in an existing folder.",
+        ),
+    )
+    check(
+        not os.path.lexists(dest),
+        L("输出文件已存在。请换一个文件名。", "Output already exists. Choose another file name."),
+    )
+    return dest.absolute()
+
+
+@contextmanager
+def _staged_output(dest):
+    # Stay on the output volume. Never open the chosen path for writing. A competing
+    # creator must win even if it arrives after the preview or while we are exporting.
+    with tempfile.TemporaryDirectory(prefix=".ecopaste-", dir=dest.parent) as folder:
+        pending = Path(folder) / "backup.partial"
+        pending.touch(mode=0o600, exist_ok=False)
+        yield pending
+        try:
+            if os.name == "nt":
+                pending.rename(dest)  # Windows rename fails if the destination exists.
+            else:
+                os.link(pending, dest)  # POSIX rename could overwrite the destination.
+        except FileExistsError as exc:
+            raise MigrationError(
+                L(
+                    "输出文件已存在。请换一个文件名。",
+                    "Output already exists. Choose another file name.",
+                )
+            ) from exc
+
+
+def _verify_package(db, expected, blobs):
+    verified(db)
+    check(
+        dict(db.execute("SELECT key,value FROM backup_note")) == expected
+        and single(db, "PRAGMA user_version") == int(expected["schema"])
+        and single(db, "SELECT count(*) FROM items") == int(expected["items"])
+        and not db.execute("SELECT 1 FROM item_meta WHERE key='private' LIMIT 1").fetchone()
+        and not db.execute("SELECT 1 FROM items WHERE deleted_at IS NOT NULL LIMIT 1").fetchone(),
+        L("备份清单校验失败。", "Backup manifest verification failed."),
+    )
+    bad_blob = L("备份中的附件校验失败。", "Backup attachment verification failed.")
+    check(single(db, "SELECT count(*) FROM backup_blobs") == len(blobs), bad_blob)
+    check(
+        not db.execute("""
+            SELECT 1 FROM item_formats f LEFT JOIN backup_blobs b ON b.digest=f.digest
+            WHERE (f.digest IS NOT NULL AND (b.bytes IS NULL OR length(b.bytes)<>f.size_bytes))
+               OR (f.digest IS NULL AND (f.inline_data IS NULL OR length(f.inline_data)<>f.size_bytes))
+            LIMIT 1
+        """).fetchone(),
+        bad_blob,
+    )
+    for key, data in db.execute("SELECT digest,bytes FROM backup_blobs"):
+        check(key in blobs and digest(data) == key, bad_blob)
+
+
+def _write_package(db, z, items, blobs, progress):
+    at = now_ms()
+    note = {
+        "format": str(backup_schema.FORMAT),
+        "schema": str(backup_schema.SCHEMA),
+        "written_at": str(at),
+        "items": str(len(items)),
+        "platform": "macos" if sys.platform == "darwin" else "windows",
+    }
+    db.executescript(backup_schema.DDL)
+    passes = ("provenance-left-out-of-identity", "plain-text-alone-is-identity")
+    db.executemany("INSERT INTO store_passes VALUES (?,?)", [(p, at) for p in passes])
+    insert_and_verify(db, items, at)
+    db.executemany("INSERT INTO backup_note VALUES (?,?)", note.items())
+    for n, (key, ref) in enumerate(blobs.items(), 1):
+        if n % 10 == 0 or n in (1, len(blobs)):
+            progress(L("写入附件", "Writing attachments") + f"  {n} / {len(blobs)}")
+        data = z.read(ref) if isinstance(ref, str) else ref
+        check(digest(data) == key, L("附件内容已改变。", "An attachment has changed."))
+        db.execute("INSERT INTO backup_blobs VALUES (?,?)", (key, data))
+    db.commit()
+    return note
+
+
+def _export(source, output, mode, apply, progress, kinds, favorites_only):
+    check(
+        mode in ("skip", "normal"),
+        L("备份仅支持跳过敏感项或按普通记录导出。", "Backups only support skip or normal."),
+    )
+    check(
+        source and Path(source).is_file() and zipfile.is_zipfile(source),
+        "请选择未加密的 .ecopastebak 文件。",
+    )
+    dest = _new_destination(source, output)
+    progress(L("正在核验 EcoPaste 导出包…", "Checking the EcoPaste export…"))
+    with zipfile.ZipFile(source) as z:
+        with closing(sqlite3.connect(":memory:")) as eco:
+            counts, query = load_eco(z, eco)
+            items, blobs, stats = plan_source(
+                eco, z, None, counts, mode, progress, query, kinds, favorites_only
+            )
+        check(
+            items,
+            L(
+                f"筛选后没有可导出的记录，已跳过 {stats['skipped']} 条敏感或隐藏项。未创建文件。",
+                f"No items selected. Skipped {stats['skipped']} sensitive or hidden items. No file created.",
+            ),
+        )
+        progress(
+            L(
+                "正在验证记录、附件清单和搜索索引…",
+                "Verifying items, attachment references and search index…",
+            )
+        )
+        if apply:
+            with _staged_output(dest) as pending:
+                with closing(connect(pending, True)) as db:
+                    note = _write_package(db, z, items, blobs, progress)
+                progress(L("回读校验备份文件…", "Reading back and verifying the backup…"))
+                with closing(connect(pending)) as db:
+                    _verify_package(db, note, blobs)
+        else:
+            # Rehearse the same row writes and FTS checks in memory. Images were
+            # already hashed while planning. Keep only references during preview.
+            with closing(sqlite3.connect(":memory:")) as db:
+                db.executescript(backup_schema.DDL)
+                insert_and_verify(db, items, now_ms())
+                db.rollback()
+    return _export_report(dest, counts, stats, items, mode, apply)
+
+
+def _export_report(dest, counts, s, items, mode, apply):
+    chosen = Counter(
+        "files" if fields["file_count"] else "image" if fields["kind"] == "image" else "text"
+        for fields, *_ in items
+    )
+    title = (
+        L("备份已创建", "Backup created")
+        if apply
+        else L("预检通过，未创建文件", "Preview passed. No file created")
+    )
+    lines = [
+        f"{title}\n{dest}",
+        L(
+            f"源记录 {sum(counts.values())} 条，选入备份 {len(items)} 条，固定 {sum(f['pinned'] for f, *_ in items)} 条。",
+            f"Source items: {sum(counts.values())}. In backup: {len(items)}. Pinned: {sum(f['pinned'] for f, *_ in items)}.",
+        ),
+        L(
+            f"文本 {chosen['text']}，图片 {chosen['image']}，文件组 {chosen['files']}。仅保留路径文字 {s['path_text']} 组。",
+            f"Text: {chosen['text']}. Images: {chosen['image']}. File groups: {chosen['files']}. Paths saved as text only: {s['path_text']}.",
+        ),
+        L(
+            f"筛掉 {s['filtered']} 条，范围内敏感或隐藏项 {s['sensitive']} 条，已跳过 {s['skipped']} 条。可用路径 {s['accessible']}/{s['paths']}。",
+            f"Filtered out: {s['filtered']}. Sensitive or hidden: {s['sensitive']}. Skipped: {s['skipped']}. Available paths: {s['accessible']}/{s['paths']}.",
+        ),
+    ]
+    if mode == "normal" and s["sensitive"]:
+        lines.append(
+            L(
+                "警告：敏感或隐藏内容按普通明文记录保存。",
+                "Warning! Sensitive or hidden items are included as regular, readable entries.",
+            )
+        )
+    lines.extend(
+        [
+            L(
+                "备份未加密。请妥善保管，导入前检查历史保留期和容量。",
+                "Unencrypted. Keep the file private. Check retention and capacity before importing.",
+            ),
+            L(
+                "CoPanda 按内容去重，同内容的已有私密记录可能变成普通记录。",
+                "CoPanda may merge duplicates and make matching private items regular.",
+            ),
+        ]
+    )
+    if apply:
+        lines.append(
+            L(
+                "请在 CoPanda 的「设置 → 备份 → 选择文件…」中导入。",
+                "Import in CoPanda via Settings → Backup → Choose a file…",
+            )
+        )
+    return "\n".join(lines)
+
+
 KINDS = frozenset({"text", "image", "files"})
 
 
@@ -529,6 +723,26 @@ def run(
     kinds=None,
     favorites_only=False,
 ):
+    """Advanced, backwards-compatible API for direct imports only."""
+    return _checked(execute, source, target, mode, apply, progress, lang, kinds, favorites_only)
+
+
+def export_backup(
+    source,
+    output=None,
+    mode="skip",
+    apply=False,
+    progress=lambda message: None,
+    *,
+    lang=None,
+    kinds=None,
+    favorites_only=False,
+):
+    """Preview or create a new .cpbackup without locating or opening any installed store."""
+    return _checked(_export, source, output, mode, apply, progress, lang, kinds, favorites_only)
+
+
+def _checked(action, source, target, mode, apply, progress, lang, kinds, favorites_only):
     token = current.set(lang or default_lang())
     try:
         selected = KINDS if kinds is None else frozenset(kinds)
@@ -536,13 +750,14 @@ def run(
             selected and selected <= KINDS,
             L("请至少选择一种有效的记录类型。", "Select at least one valid item type."),
         )
-        return execute(source, target, mode, apply, progress, selected, favorites_only)
+        return action(source, target, mode, apply, progress, selected, favorites_only)
     except MigrationError as e:
         if current.get() == "en" and str(e) in ERRORS:
             raise MigrationError(ERRORS[str(e)]) from e
         raise
     except (
         zipfile.BadZipFile,
+        struct.error,
         KeyError,
         ValueError,
         UnicodeError,
@@ -559,6 +774,14 @@ def run(
             + type(e).__name__
         ) from e
     except sqlite3.Error as e:
+        if action is _export:
+            raise MigrationError(
+                L(
+                    "备份生成或校验失败。错误代码为 ",
+                    "Backup creation or validation failed. Error: ",
+                )
+                + getattr(e, "sqlite_errorname", type(e).__name__)
+            ) from e
         raise MigrationError(
             L(
                 "数据库校验或写入失败。请确认版本，退出 CoPanda 后重试。错误代码为 ",

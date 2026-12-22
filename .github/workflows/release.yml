@@ -3,15 +3,17 @@ run-name: ${{ inputs.tag || 'Test builds' }} · ${{ github.ref_name }}
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
     paths:
       - "**.py"
+      - "tools/*.rs"
+      - ".github/workflows/release.yml"
       - "requirements*.txt"
       - "licenses/**"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Leave blank for tests only, or publish a new release (e.g. v1.0.0)"
+        description: "Leave blank for tests only, or publish a new release (e.g. v1.1.0)"
         required: false
         type: string
 
@@ -19,6 +21,33 @@ permissions:
   contents: read
 
 jobs:
+  compatibility:
+    name: Import backups with CoPanda 3.15.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rgdevment/CopyPaste
+          ref: ceaf889858b215765a0f4c3a17a2a9428e3ea101 # v3.15.0
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.11'
+      - name: Read and merge synthetic backups twice with the upstream Rust library
+        run: |
+          python -m pip install --only-binary=:all: -r requirements.txt
+          rustup toolchain install stable --profile minimal --no-self-update
+          python tools/verify_copanda.py upstream
+
   build:
     strategy:
       fail-fast: false
@@ -80,7 +109,7 @@ jobs:
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != ''
     name: Publish verified release
-    needs: build
+    needs: [build, compatibility]
     runs-on: ubuntu-latest
     permissions:
       contents: write

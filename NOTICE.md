@@ -18,6 +18,8 @@ On 2026-12-21, the following conventions and routines were adapted from Rust int
 
 On 2026-12-21 the importer added macOS native pasteboard types and file URLs based on [macOS content](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-mac/src/content.rs), [capture](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-mac/src/capture.rs) and [restore](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-mac/src/restore.rs).
 
+On 2026-12-22, [backup_schema.py](https://github.com/Starkxim/ecopaste-to-copanda/blob/v1.1.0/backup_schema.py) adapted the SQL definitions from [schema.rs](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-store/src/schema.rs), [store_rehash.rs](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-store/src/store_rehash.rs) and [backup.rs](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-store/src/backup.rs) for a new standalone SQLite file. The Python writer builds format 1 from selected EcoPaste entries, with its own filtering, read-back checks and no-overwrite handling. The upstream Rust importer runs separately in CI and is not shipped with the app.
+
 The GUI, command line and synthetic tests belong to this project. The upstream authors do not maintain this importer.
 
 ## EcoPaste

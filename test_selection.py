@@ -30,7 +30,7 @@ class SelectionTests(unittest.TestCase):
     def cli(self, *args):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = main.main([str(self.source), "--target", str(self.root), *args])
+            rc = main.main([str(self.source), "--direct", "--target", str(self.root), *args])
         return rc, buf.getvalue()
 
     def test_progress_errors_and_reports(self):

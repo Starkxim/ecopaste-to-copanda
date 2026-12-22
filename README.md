@@ -2,15 +2,20 @@
 
 **English** · [简体中文](README.zh-CN.md) · [Latest release](https://github.com/Starkxim/ecopaste-to-copanda/releases/latest)
 
-Merge selected EcoPaste history into [CoPanda](https://www.copanda.app/) on Windows or macOS. Preview the changes first. The bilingual wizard and command line run locally and keep your existing history.
+Convert an EcoPaste export into a **`.cpbackup` file**, then import it in [CoPanda](https://www.copanda.app/). By default, v1.1.0 creates the file locally on Windows or macOS without opening your CoPanda database. You can convert before installing CoPanda.
 
-> **Independent community tool.** It writes directly to CoPanda’s database. Use only your own trusted exports and a trusted copy of the tool. Never upload clipboard exports, databases, personal paths or screenshots of real history to an issue, an AI service or a repository. Use synthetic examples for support.
+> **Privacy** — Your EcoPaste export and the resulting backup are both unencrypted. Keep them in a private local folder outside cloud sync. Use only your own trusted exports. Never post clipboard content, backups, personal paths or screenshots of real history to an issue, an AI service or a repository.
 
-## Before you start
+## Quick start
 
-1. Export an **unencrypted** `.ecopastebak` in EcoPaste. Keep the original data safe.
-2. Open CoPanda once. Check its data folder, private retention period and storage limit. Choose **Forever** for history so older entries survive. Quit CoPanda from the system tray or menu bar.
-3. Make a separate copy of the entire CoPanda folder while the app is closed. **Automatic recovery copies exclude existing private items.** Protect all copies as sensitive data.
+1. Export an **unencrypted** `.ecopastebak` from EcoPaste. Keep your original history until you have verified the import.
+2. Open the converter, leave **Create a .cpbackup file** selected and choose your export. The output goes beside the export with the same base name. Use **Save as…** for a different name or folder. Existing files are never overwritten.
+3. Choose text, images and file groups in any combination. All are selected by default. You can limit them to favorites or pins. Sensitive items and hidden groups are skipped by default.
+4. Click **Preview**. Review counts and unavailable paths, then choose **Create backup…** and confirm. Preview again if you change the selection. Use the language button to override the system language.
+5. Before importing, back up your existing CoPanda data and check capacity and retention. Choose **Forever** if you want to keep old history. For a complete copy including private items, quit CoPanda, copy its entire data folder separately, then reopen it.
+6. In CoPanda go to **Settings → Backup → Choose a file…** and select the new `.cpbackup`. Check the import summary and a few items of each type. [CoPanda’s import guide](https://www.copanda.app/docs/backup-and-migration/)
+
+**Before importing into an existing history**, note that CoPanda checks for duplicates by content. When a regular item matches an existing private item, [CoPanda can make the private item regular](https://github.com/rgdevment/CopyPaste/blob/v3.15.0/crates/cp-store/src/backup.rs#L480-L489). The converter cannot detect these matches in backup mode. Review the selected items in EcoPaste first if this matters to you.
 
 ## Three ways to run
 
@@ -24,7 +29,7 @@ Choose a ZIP from [Releases](https://github.com/Starkxim/ecopaste-to-copanda/rel
 | Mac with Apple silicon | [arm64 ZIP](https://github.com/Starkxim/ecopaste-to-copanda/releases/latest/download/EcoPasteToCoPanda-macOS-arm64.zip) | `EcoPasteToCoPanda.app` |
 | Mac with Intel processor | [x64 ZIP](https://github.com/Starkxim/ecopaste-to-copanda/releases/latest/download/EcoPasteToCoPanda-macOS-x64.zip) | `EcoPasteToCoPanda.app` |
 
-The macOS apps use local ad hoc signatures and have no Apple notarization. If the OS blocks a build, keep its security controls enabled. You can review and run the source below.
+The Windows build has no publisher certificate. The macOS apps use ad hoc signatures without Apple notarization. If the OS blocks a build, keep its security controls enabled. You can review and run the source below.
 
 ### 2. Run the Python source
 
@@ -34,7 +39,7 @@ Download and extract this repository via **Code → Download ZIP**, or clone it.
 
 ```powershell
 py -3.14 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
 .\.venv\Scripts\python.exe main.py
 ```
 
@@ -42,33 +47,34 @@ py -3.14 -m venv .venv
 
 ```sh
 python3.14 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install --only-binary=:all: -r requirements.txt
 .venv/bin/python main.py
 ```
 
 ### 3. Use a local AI coding agent
 
-[Agent guide in English](AGENT.md) · [中文指南](AGENT.zh-CN.md). Give a trusted agent with local file access this prompt. Keep all clipboard content out of the conversation.
+[Full English prompt](AGENT.md) · [中文提示词](AGENT.zh-CN.md). Give this prompt to a trusted coding agent with a terminal on your computer.
 
-> Clone https://github.com/Starkxim/ecopaste-to-copanda and follow AGENT.md. Ask me which local export, destination, item types, favorites filter and sensitive policy to use. Keep the data on my device. Preview first, report only aggregate counts and warnings, then wait for my explicit confirmation before writing.
-
-## Preview and merge
-
-1. The wizard follows your system language. Use the language button to switch. Select the backup and verify the CoPanda folder containing `history.db` and `config.toml`.
-2. Select any combination of **Text**, **Images** and **File groups**. All are selected by default. **Only favorites or pins** narrows that selection. Choose how to handle sensitive items.
-3. Click **Preview**. Review counts, skipped items, available paths and retention. Changing options requires another preview.
-4. Click **Migrate to CoPanda…** and confirm. Restart CoPanda and check examples of each type. Thumbnails and image text indexing can take time. Repeat locally on each computer.
-
-### Command line
-
-Use the virtual environment above. Replace the example paths. The first command previews a selection. Run the second only after review. On macOS replace `.\.venv\Scripts\python.exe` with `.venv/bin/python`.
-
-```powershell
-.\.venv\Scripts\python.exe main.py "sample.ecopastebak" --target "CoPanda" --kinds text,image --favorites-only --sensitive private --lang en
-.\.venv\Scripts\python.exe main.py "sample.ecopastebak" --target "CoPanda" --kinds text,image --favorites-only --sensitive private --lang en --apply
+```text
+Clone https://github.com/Starkxim/ecopaste-to-copanda.git at tag v1.1.0 into a new folder and follow AGENT.md. Ask which local export, output file, item types, favorites filter and sensitive policy I want. Keep my data local. Preview first and report only counts and warnings. Wait for my explicit approval before creating the .cpbackup. Leave the final import to me and do not access my CoPanda database.
 ```
 
-Omit `--target` to auto-detect the folder. Omit both filters for all types (`text,image,files`). See `main.py --lang en --help` for options.
+## Command line
+
+Use the virtual environment above. On macOS substitute `.venv/bin/python` for `.\.venv\Scripts\python.exe`. The first command previews the export. Run the second with `--apply` after review to create `sample.cpbackup`.
+
+```powershell
+.\.venv\Scripts\python.exe main.py "sample.ecopastebak" --lang en
+.\.venv\Scripts\python.exe main.py "sample.ecopastebak" --lang en --apply
+```
+
+To choose another output and keep only favorite or pinned text and images, preview the following command. After review, repeat with `--apply`.
+
+```powershell
+.\.venv\Scripts\python.exe main.py "sample.ecopastebak" --output "selected.cpbackup" --kinds text,image --favorites-only --sensitive skip --lang en
+```
+
+Omit the filters to include all types (`text,image,files`). See `main.py --lang en --help` for all options.
 
 ## What transfers
 
@@ -78,30 +84,36 @@ Omit `--target` to auto-detect the folder. Omit both filters for all types (`tex
 | Images | Original PNGs are verified and saved. CoPanda generates previews. |
 | Files and folders | Exports contain paths only. Available files remain pasteable. If any are unavailable, all paths are also saved as text. If none are available, only text remains. Verify that paths still refer to the same files on another device. |
 | Metadata | Creation and update times, known source apps, group names and notes as labels. Favorites and pins become pins except in private mode for sensitive items. Paste count is estimated from use count minus one. Classification and search may differ. |
-| Repeat imports | Existing EcoPaste IDs are skipped. Different IDs can preserve identical text. Edits to previously imported items do not sync. Fully purged records can return if imported again. |
+| CoPanda import | CoPanda adds items alongside existing history. Matching content can collapse into a single item even when the source IDs or labels differ. The preview counts items for the file. CoPanda reports the actual number added, already present or refused. |
+
+Convert on the destination computer when possible. Clipboard formats depend on the operating system. Paths that work on one computer may be missing or point to different files on another. Thumbnail and image search processing can take time.
 
 ### Sensitive items and hidden groups
 
-| Policy | Behavior |
-| --- | --- |
-| `private` (default) | CoPanda’s private retention period starts at import. Items stay unpinned and can be visible in plain text. **Private retention provides no encryption.** |
-| `skip` | Leave these items out of the destination. |
-| `mask` | Text only. Hides list previews. Paste, details, databases and backups can expose the original text. |
-| `normal` | Import as ordinary, visible, searchable items. |
+The tool uses EcoPaste’s flags. Unmarked items may also contain secrets. Neither app’s cleanup policy erases exported files.
 
-CoPanda’s cleanup settings do not affect the original export.
+| Policy | Available in | Behavior |
+| --- | --- | --- |
+| `skip` | **Backup default**, also direct | Exclude sensitive records and items in hidden groups. |
+| `normal` | Both | Include as regular, visible and searchable items. Only choose this if you accept plaintext exposure. |
+| `private` | **Direct default** | Start CoPanda’s private retention period at import. Items stay unpinned and can be visible in plain text. Private retention provides no encryption. |
+| `mask` | Direct only | Hide list previews for text. Paste, details, databases and backups can expose the original text. |
 
-## Compatibility and tests
+## Advanced option — direct database write
 
-| Environment | Coverage |
-| --- | --- |
-| Windows 11 x64 | Real migration with EcoPaste 1.1.0, export format 1. |
-| macOS on Apple silicon and Intel | EcoPaste 1.x and 2.0, export formats 1 and 2. Coverage is limited to synthetic data and native build tests. |
-| CoPanda | 3.15.0, SQLite schema 10. Other schema versions are rejected. Never edit the version to force an import. |
+Use this only if you need the original v1.0 behavior. It modifies the active database. **Existing scripts must add `--direct` to write to CoPanda.** The `--target` directory option requires `--direct`. Use `--output` only in backup mode.
 
-Allow memory for the in-memory rehearsal and disk space for attachments and backups. The maximum source database size is 1 GiB and each clipboard format is limited to 64 MiB. See [BUILD.md](BUILD.md) for testing and packaging.
+1. Start CoPanda once, check retention, private expiry and capacity, then quit from the system tray or menu bar. Back up the entire data folder separately.
+2. Select **Direct write (advanced)** in the wizard or pass `--direct`. Check the detected folder or choose the one containing `history.db` and `config.toml`.
+3. Preview and confirm the merge. Restart CoPanda and verify the imported items. With the CLI, replace the example folder and add `--apply` only after reviewing the preview.
 
-## Recovery
+```powershell
+.\.venv\Scripts\python.exe main.py "sample.ecopastebak" --direct --target "CoPanda" --sensitive private --lang en
+```
+
+Direct mode skips previously imported EcoPaste IDs. Different IDs can preserve identical text. It does not sync later edits. Fully purged records can return if imported again.
+
+### Direct mode recovery
 
 The tool checks retention and capacity, rehearses on an in-memory copy and creates a recovery snapshot before adding items. It checks rows, foreign keys and the full-text index before committing the SQLite transaction.
 
@@ -111,7 +123,12 @@ The tool checks retention and capacity, rehearses on an in-memory copy and creat
 2. Move the current top-level `history.db`, `history.db-wal`, `history.db-shm`, `history.db-journal`, `blobs` and `thumbs` to separate storage if present. Leave the configuration and rollback folder intact.
 3. Copy `history.db` and `blobs`, if present, from the **same snapshot** into the active data folder. Restart CoPanda and verify the history.
 
+## Compatibility and tests
+
+- Unencrypted EcoPaste backup formats 1 and 2, targeting CoPanda 3.15.0, backup format 1 and SQLite schema 10. Direct mode rejects other schema versions. Never edit version numbers to force compatibility.
+- The original direct migration used real EcoPaste 1.1.0 data on Windows 11 x64. macOS support remains experimental, with synthetic data only on Apple silicon and Intel.
+- Allow memory for conversion and disk space for attachments and backups. The maximum source database size is 1 GiB and each clipboard format is limited to 64 MiB. See [BUILD.md](https://github.com/Starkxim/ecopaste-to-copanda/blob/main/BUILD.md) for testing and packaging.
+
 ## Credits and license
 
 Thanks to [EcoPaste](https://github.com/ayangweb/EcoPaste) and [CoPanda](https://github.com/rgdevment/CopyPaste). This independent project adapts parts of CoPanda’s storage and format logic. [GPL-3.0-only](LICENSE), without warranty. See [credits and changes](NOTICE.md).
-

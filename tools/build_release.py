@@ -32,6 +32,19 @@ def smoke(binary):
         root = Path(folder)
         src = root / "example.ecopastebak"
         write_export(src)
+        output = src.with_suffix(".cpbackup")
+        call(binary, src, "--lang", "zh")
+        assert not output.exists()
+        call(binary, src, "--apply", "--lang", "en")
+        assert output.is_file() and not (root / "history.db").exists()
+        with closing(sqlite3.connect(output.as_uri() + "?mode=ro", uri=True)) as db:
+            note = dict(db.execute("SELECT key,value FROM backup_note"))
+            assert note["format"] == "1" and note["schema"] == "10"
+            assert note["platform"] == ("macos" if MAC else "windows")
+            assert note["items"] == "4"
+            assert db.execute("SELECT count(*) FROM backup_blobs").fetchone() == (1,)
+            assert db.execute("SELECT 1 FROM items WHERE uuid='eco-limited'").fetchone() is None
+            assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         (root / "config.toml").write_text("keeps-days = 0\n", encoding="utf8")
         with closing(sqlite3.connect(root / "history.db")) as db:
             db.executescript(TARGET)
@@ -41,7 +54,7 @@ def smoke(binary):
             (("--apply",), 5),
             (("--apply",), 5),
         ]:
-            call(binary, src, "--target", root, "--lang", "en", *opts, timeout=90)
+            call(binary, src, "--direct", "--target", root, "--lang", "en", *opts, timeout=90)
             with closing(sqlite3.connect(root / "history.db")) as db:
                 actual = db.execute(
                     "SELECT count(*) FROM items WHERE uuid LIKE 'eco-%'"
@@ -57,7 +70,7 @@ def smoke(binary):
                     ).fetchone()[0]
                     assert count == 4, count
                     assert len(list((root / "blobs").glob("*/*/*"))) == 1
-    print("Native app passed both UI launches, dry run, selection, merge and repeat.")
+    print("Native app passed both UI launches, .cpbackup preview/export and direct merge/repeat.")
 
 
 def audit_windows():
