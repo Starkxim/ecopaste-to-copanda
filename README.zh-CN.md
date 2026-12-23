@@ -1,6 +1,6 @@
 # EcoPaste → CoPanda
 
-[English](README.md) · **简体中文** · [版本列表](https://github.com/Starkxim/ecopaste-to-copanda/releases)
+[English](README.md) · **简体中文** · [下载 v1.1.0](https://github.com/Starkxim/ecopaste-to-copanda/releases/tag/v1.1.0)
 
 将 EcoPaste 导出包转换成 **`.cpbackup` 文件**，再由 [CoPanda](https://www.copanda.app/) 导入。v1.1.0 默认在 Windows 或 macOS 本机生成文件，整个转换过程无需打开 CoPanda 数据库。即使尚未安装 CoPanda，也可以先转换。
 
@@ -21,21 +21,19 @@
 
 ### 1. 下载应用
 
-在[发布页](https://github.com/Starkxim/ecopaste-to-copanda/releases)选择 **v1.1.0 或更高版本**。v1.0.0 仅支持直写。若 v1.1.0 尚未发布，可登录 GitHub，打开[预览版构建](https://github.com/Starkxim/ecopaste-to-copanda/actions/workflows/release.yml?query=branch%3Afeature%2Fcpbackup-v1.1.0)中最近一次成功的运行，从 **Artifacts** 下载对应平台的压缩包，解压后取出下表中的 ZIP。
-
-完整解压对应的 ZIP，打开其中的程序，无需另装 Python。
+选择适合电脑的 v1.1.0 压缩包，完整解压后打开其中的程序，无需另装 Python。可用 [SHA-256 校验清单](https://github.com/Starkxim/ecopaste-to-copanda/releases/download/v1.1.0/SHA256SUMS.txt)核对文件。
 
 | 系统 | 下载 | 打开 |
 | --- | --- | --- |
-| Windows x64 | `EcoPasteToCoPanda-Windows-x64.zip` | `EcoPasteToCoPanda.exe` |
-| Mac 搭载 Apple 芯片 | `EcoPasteToCoPanda-macOS-arm64.zip` | `EcoPasteToCoPanda.app` |
-| Mac 搭载 Intel 处理器 | `EcoPasteToCoPanda-macOS-x64.zip` | `EcoPasteToCoPanda.app` |
+| Windows x64 | [EcoPasteToCoPanda-Windows-x64.zip](https://github.com/Starkxim/ecopaste-to-copanda/releases/download/v1.1.0/EcoPasteToCoPanda-Windows-x64.zip) | `EcoPasteToCoPanda.exe` |
+| Mac 搭载 Apple 芯片 | [EcoPasteToCoPanda-macOS-arm64.zip](https://github.com/Starkxim/ecopaste-to-copanda/releases/download/v1.1.0/EcoPasteToCoPanda-macOS-arm64.zip) | `EcoPasteToCoPanda.app` |
+| Mac 搭载 Intel 处理器 | [EcoPasteToCoPanda-macOS-x64.zip](https://github.com/Starkxim/ecopaste-to-copanda/releases/download/v1.1.0/EcoPasteToCoPanda-macOS-x64.zip) | `EcoPasteToCoPanda.app` |
 
 Windows 版没有发布者证书。macOS 应用使用临时签名（ad hoc），未经 Apple 公证。如果系统拦截应用，请保留系统安全设置。也可以审阅源码后按下方步骤运行。
 
 ### 2. 运行 Python 源码
 
-通过 **Code → Download ZIP** 下载并解压本仓库，或使用 Git 克隆。安装带 Tkinter 和 SQLite FTS5 的 [Python 3.14](https://www.python.org/downloads/)，在源码目录运行以下命令。安装依赖需要网络。
+下载并解压 [v1.1.0 源码](https://github.com/Starkxim/ecopaste-to-copanda/releases/download/v1.1.0/EcoPasteToCoPanda-source.zip)，或使用 Git 克隆 `v1.1.0` 标签。安装带 Tkinter 和 SQLite FTS5 的 [Python 3.14](https://www.python.org/downloads/)，在源码目录运行以下命令。安装依赖需要网络。
 
 **Windows · PowerShell**
 
@@ -58,7 +56,7 @@ python3.14 -m venv .venv
 [完整中文提示词](AGENT.zh-CN.md) · [English prompt](AGENT.md)。可将下面的提示词发给能在本机运行终端的可信编程助手。
 
 ```text
-请在新目录中克隆 https://github.com/Starkxim/ecopaste-to-copanda.git 的 v1.1.0 标签，遵循 AGENT.zh-CN.md。若标签尚不存在，先征得我同意才可使用预览分支 feature/cpbackup-v1.1.0。不要改用 v1.0.0 或默认分支。先问我本机导出包、输出文件、内容类型、收藏筛选和敏感项策略。所有数据留在本机，先预检，只汇报统计和警告。等我明确确认后再生成 .cpbackup。由我手动导入，请勿访问我的 CoPanda 数据库。
+请在新目录中克隆 https://github.com/Starkxim/ecopaste-to-copanda.git 的 v1.1.0 标签，遵循 AGENT.zh-CN.md。仅使用该正式标签，若无法获取请停止。先问我本机导出包、输出文件、内容类型、收藏筛选和敏感项策略。所有数据留在本机，先预检，只汇报统计和警告。等我明确确认后再生成 .cpbackup。由我手动导入，请勿访问我的 CoPanda 数据库。
 ```
 
 ## 命令行
@@ -91,6 +89,8 @@ python3.14 -m venv .venv
 建议尽量在目标电脑上转换。不同系统的剪贴板格式有差异，同一路径在另一台电脑上可能失效或指向其他文件。生成缩略图和图片文字索引可能需要一些时间。
 
 ### 敏感记录和隐藏分组
+
+[CoPanda 官方备份不包含私密记录](https://github.com/rgdevment/CopyPaste/issues/386#issuecomment-7967870376)，因此**通过 `.cpbackup` 导入无法保留私密属性**。转换工具默认跳过 EcoPaste 标记的敏感记录和隐藏分组中的内容，并报告跳过的条数。如果所选记录全部跳过，工具会显示数量，不生成文件。只有明确选择**按普通记录导入**（`normal`）时，这些内容才会以可见、可搜索的普通明文写入备份。
 
 工具依据 EcoPaste 标记进行筛选，未标记的记录也可能含有敏感内容。两个应用的自动清理设置都不会清除导出的文件。
 
@@ -128,6 +128,7 @@ python3.14 -m venv .venv
 ## 兼容性与测试
 
 - 支持未加密的 EcoPaste 备份格式 1 和 2。目标为 CoPanda 3.15.0，备份格式 1，SQLite 数据库版本 10。直写模式会拒绝其他数据库版本，请勿手动修改版本号强行导入。
+- 兼容性测试用 CoPanda 官方导入器将同一份合成备份分别连续导入空库和已有历史的库，每种情况都要求第二次新增 0 条、拒绝 0 条。另有测试检查所选记录全为敏感项时的跳过数量和文件生成情况。
 - 原有直写方式曾在 Windows 11 x64 上使用 EcoPaste 1.1.0 真实数据完成迁移。macOS 仍属实验性支持，Apple 芯片和 Intel 机型仅使用合成数据测试。
 - 请为转换预留足够内存，并为附件和备份预留磁盘空间。源数据库上限为 1 GiB，单个剪贴板格式上限为 64 MiB。测试与打包方法见 [BUILD.md](BUILD.md)。
 

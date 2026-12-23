@@ -170,6 +170,25 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(self.query("SELECT count(*) FROM items"), [(5,)])
         self.assertFalse(self.query("SELECT 1 FROM item_meta WHERE key='private'"))
 
+    def test_all_sensitive_items_report_count_without_creating_a_backup(self):
+        change_fixture(self.source, "UPDATE clipboard_items SET is_sensitive=1")
+        for lang, skipped, no_file in (
+            ("en", "Skipped 5 sensitive or hidden items", "No file created"),
+            ("zh", "已跳过 5 条敏感或隐藏项", "未创建文件"),
+        ):
+            for options in ([], ["--apply"]):
+                with self.subTest(lang=lang, options=options):
+                    output = io.StringIO()
+                    with redirect_stdout(output), redirect_stderr(output):
+                        code = main.main([str(self.source), "--lang", lang, *options])
+                    self.assertEqual(code, 1)
+                    report = output.getvalue()
+                    self.assertIn(skipped, report)
+                    self.assertIn(no_file, report)
+                    for content in ("Synthetic secret", "你好 Panda", "missing demo.txt"):
+                        self.assertNotIn(content, report)
+                    self.assertEqual(list(self.folder.iterdir()), [self.source])
+
     def test_selection_and_empty_selection(self):
         self.cli("--kinds", "text,image", "--favorites-only", "--apply")
         self.assertEqual(self.query("SELECT uuid,pinned FROM items"), [("eco-hello", 1)])

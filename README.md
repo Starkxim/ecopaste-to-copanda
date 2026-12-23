@@ -1,6 +1,6 @@
 # EcoPaste → CoPanda
 
-**English** · [简体中文](README.zh-CN.md) · [Releases](https://github.com/Starkxim/ecopaste-to-copanda/releases)
+**English** · [简体中文](README.zh-CN.md) · [Download v1.1.0](https://github.com/Starkxim/ecopaste-to-copanda/releases/tag/v1.1.0)
 
 Convert an EcoPaste export into a **`.cpbackup` file**, then import it in [CoPanda](https://www.copanda.app/). By default, v1.1.0 creates the file locally on Windows or macOS without opening your CoPanda database. You can convert before installing CoPanda.
 
@@ -21,21 +21,19 @@ Convert an EcoPaste export into a **`.cpbackup` file**, then import it in [CoPan
 
 ### 1. Download the app
 
-Choose **v1.1.0 or newer** from [Releases](https://github.com/Starkxim/ecopaste-to-copanda/releases). v1.0.0 only supports direct writes. If v1.1.0 is not listed yet, sign in to GitHub, open the latest successful [preview build](https://github.com/Starkxim/ecopaste-to-copanda/actions/workflows/release.yml?query=branch%3Afeature%2Fcpbackup-v1.1.0) and download your platform under **Artifacts**. Extract the outer archive to get the ZIP listed below.
-
-Fully extract the ZIP and open the app inside. No separate Python installation is required.
+Choose the v1.1.0 ZIP for your computer. Extract it completely and open the app inside. Python is included. You can verify the download against the [SHA-256 checksums](https://github.com/Starkxim/ecopaste-to-copanda/releases/download/v1.1.0/SHA256SUMS.txt).
 
 | Platform | Download | Open |
 | --- | --- | --- |
-| Windows x64 | `EcoPasteToCoPanda-Windows-x64.zip` | `EcoPasteToCoPanda.exe` |
-| Mac with Apple silicon | `EcoPasteToCoPanda-macOS-arm64.zip` | `EcoPasteToCoPanda.app` |
-| Mac with Intel processor | `EcoPasteToCoPanda-macOS-x64.zip` | `EcoPasteToCoPanda.app` |
+| Windows x64 | [EcoPasteToCoPanda-Windows-x64.zip](https://github.com/Starkxim/ecopaste-to-copanda/releases/download/v1.1.0/EcoPasteToCoPanda-Windows-x64.zip) | `EcoPasteToCoPanda.exe` |
+| Mac with Apple silicon | [EcoPasteToCoPanda-macOS-arm64.zip](https://github.com/Starkxim/ecopaste-to-copanda/releases/download/v1.1.0/EcoPasteToCoPanda-macOS-arm64.zip) | `EcoPasteToCoPanda.app` |
+| Mac with Intel processor | [EcoPasteToCoPanda-macOS-x64.zip](https://github.com/Starkxim/ecopaste-to-copanda/releases/download/v1.1.0/EcoPasteToCoPanda-macOS-x64.zip) | `EcoPasteToCoPanda.app` |
 
 The Windows build has no publisher certificate. The macOS apps use ad hoc signatures without Apple notarization. If the OS blocks a build, keep its security controls enabled. You can review and run the source below.
 
 ### 2. Run the Python source
 
-Download and extract this repository via **Code → Download ZIP**, or clone it. Install [Python 3.14](https://www.python.org/downloads/) with Tkinter and SQLite FTS5. Run the commands in the source folder. Installing dependencies uses the network.
+Download and extract the [v1.1.0 source ZIP](https://github.com/Starkxim/ecopaste-to-copanda/releases/download/v1.1.0/EcoPasteToCoPanda-source.zip) or clone the `v1.1.0` tag. Install [Python 3.14](https://www.python.org/downloads/) with Tkinter and SQLite FTS5. Run the commands in the source folder. Installing dependencies uses the network.
 
 **Windows · PowerShell**
 
@@ -58,7 +56,7 @@ python3.14 -m venv .venv
 [Full English prompt](AGENT.md) · [中文提示词](AGENT.zh-CN.md). Give this prompt to a trusted coding agent with a terminal on your computer.
 
 ```text
-Clone https://github.com/Starkxim/ecopaste-to-copanda.git at tag v1.1.0 into a new folder and follow AGENT.md. If the tag is unavailable, ask before using preview branch feature/cpbackup-v1.1.0. Never use v1.0.0 or the default branch. Ask which local export, output file, item types, favorites filter and sensitive policy I want. Keep my data local. Preview first and report only counts and warnings. Wait for my explicit approval before creating the .cpbackup. Leave the final import to me and do not access my CoPanda database.
+Clone https://github.com/Starkxim/ecopaste-to-copanda.git at tag v1.1.0 into a new folder and follow AGENT.md. Use only that release tag. Stop if it is unavailable. Ask which local export, output file, item types, favorites filter and sensitive policy I want. Keep my data local. Preview first and report only counts and warnings. Wait for my explicit approval before creating the .cpbackup. Leave the final import to me and do not access my CoPanda database.
 ```
 
 ## Command line
@@ -91,6 +89,8 @@ Omit the filters to include all types (`text,image,files`). See `main.py --lang 
 Convert on the destination computer when possible. Clipboard formats depend on the operating system. Paths that work on one computer may be missing or point to different files on another. Thumbnail and image search processing can take time.
 
 ### Sensitive items and hidden groups
+
+[CoPanda excludes private items from its backups](https://github.com/rgdevment/CopyPaste/issues/386#issuecomment-7967870376), so **a `.cpbackup` cannot preserve private status**. By default the converter skips items marked sensitive in EcoPaste and items in hidden groups. It reports how many it skipped. If it skips the entire selection, it reports the count and creates no file. Choosing **Import as regular items** (`normal`) explicitly includes those items as visible, searchable plain text.
 
 The tool uses EcoPaste’s flags. Unmarked items may also contain secrets. Neither app’s cleanup policy erases exported files.
 
@@ -128,6 +128,7 @@ The tool checks retention and capacity, rehearses on an in-memory copy and creat
 ## Compatibility and tests
 
 - Unencrypted EcoPaste backup formats 1 and 2, targeting CoPanda 3.15.0, backup format 1 and SQLite schema 10. Direct mode rejects other schema versions. Never edit version numbers to force compatibility.
+- Compatibility tests use CoPanda’s own importer to import the same synthetic backup twice, both into an empty history and into an existing one. Each second import must add zero items and refuse none. A separate test checks the skipped count and absence of an output file when all selected items are sensitive.
 - The original direct migration used real EcoPaste 1.1.0 data on Windows 11 x64. macOS support remains experimental, with synthetic data only on Apple silicon and Intel.
 - Allow memory for conversion and disk space for attachments and backups. The maximum source database size is 1 GiB and each clipboard format is limited to 64 MiB. See [BUILD.md](BUILD.md) for testing and packaging.
 

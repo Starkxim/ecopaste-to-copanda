@@ -4,11 +4,49 @@ use cp_core::kind::Kind;
 use cp_store::{Filter, Store, backup};
 use std::path::PathBuf;
 
+fn fixtures() -> [(PathBuf, &'static str); 2] {
+    let root = PathBuf::from(std::env::var_os("ECOPASTE_FIXTURES").expect("fixture folder"));
+    [
+        (root.join("native"), "windows"),
+        (root.join("mac-v2"), "macos"),
+    ]
+}
+
+fn report(message: &str) {
+    panic!("CoPanda rejected a fixture: {message}");
+}
+
+#[test]
+fn repeated_import_into_empty_history_adds_nothing() -> Result<(), Box<dyn std::error::Error>> {
+    for (folder, platform) in fixtures() {
+        let all = folder.join("all.cpbackup");
+        let info = backup::read(&all)?;
+        assert_eq!(info.platform.as_deref(), Some(platform));
+        let dir = tempfile::tempdir()?;
+        let target = Store::open(&dir.path().join("history.db"))?;
+        assert_eq!(target.count()?, 0);
+
+        let first = backup::bring(&all, &target, 1_000, &report)?;
+        // Even in an empty store, the rich and plain samples can merge.
+        assert!(first.added > 0);
+        assert_eq!(first.refused, 0);
+        assert_eq!(first.added + first.already, info.items);
+        assert_eq!(target.count()?, first.added);
+
+        let again = backup::bring(&all, &target, 2_000, &report)?;
+        assert_eq!(
+            (again.added, again.refused, again.already),
+            (0, 0, info.items)
+        );
+        assert_eq!(target.count()?, first.added);
+    }
+    Ok(())
+}
+
 #[test]
 fn official_importer_reads_and_merges_cli_backups() -> Result<(), Box<dyn std::error::Error>> {
-    let fixtures = PathBuf::from(std::env::var_os("ECOPASTE_FIXTURES").expect("fixture folder"));
-    for name in ["native", "mac-v2"] {
-        check_import(fixtures.join(name))?;
+    for (folder, _) in fixtures() {
+        check_import(folder)?;
     }
     Ok(())
 }
@@ -25,7 +63,6 @@ fn check_import(fixtures: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let target = Store::open(&dir.path().join("history.db"))?;
     let old = target.insert_item("original", &Item::plain("Keep me"), "Keep me", 1_000)?;
-    let report: fn(&str) = |message| panic!("CoPanda rejected a fixture: {message}");
     // The rich and plain examples have the same text. Import the favorite first
     // so we can test its metadata independently of CoPanda's duplicate ordering.
     let favorite = backup::bring(&pins, &target, 2_000, &report)?;

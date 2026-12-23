@@ -4,12 +4,6 @@ run-name: ${{ inputs.tag || 'Test builds' }} · ${{ github.ref_name }}
 on:
   push:
     branches: [main, "feature/**"]
-    paths:
-      - "**.py"
-      - "tools/*.rs"
-      - ".github/workflows/release.yml"
-      - "requirements*.txt"
-      - "licenses/**"
   workflow_dispatch:
     inputs:
       tag:
@@ -94,7 +88,13 @@ jobs:
           python -m pip install --only-binary=:all: -r requirements-build.txt
           python -m pip check
       - name: Test synthetic backups, selection and the bilingual UI
-        run: python -m unittest discover -v
+        shell: python
+        run: |
+          import unittest
+          suite = unittest.defaultTestLoader.discover(".")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.testsRun or not result.wasSuccessful() or result.skipped:
+              raise SystemExit("Release builds require a complete test run without skips.")
       - name: Collect license notices
         run: python tools/collect_notices.py --output dist/THIRD-PARTY.txt
       - name: Build, test the packaged app and archive
@@ -107,7 +107,11 @@ jobs:
           retention-days: 7
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != ''
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.tag != '') ||
+       (github.event_name == 'push' && github.actor == github.repository_owner &&
+        startsWith(github.event.head_commit.message, 'publish-release v')))
     name: Publish verified release
     needs: [build, compatibility]
     runs-on: ubuntu-latest
@@ -127,9 +131,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$COMMIT_MESSAGE" =~ ^publish-release\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]]
+            TAG="${BASH_REMATCH[1]}"
+          fi
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fq "version=\"EcoPaste to CoPanda ${TAG#v}\"" main.py
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$TAG" <<< "$refs"; then
+            echo "Refusing to reuse an existing tag." >&2
+            exit 1
+          fi
           for platform in Windows-x64 macOS-arm64 macOS-x64; do
             unzip -tq "assets/EcoPasteToCoPanda-$platform.zip"
           done
